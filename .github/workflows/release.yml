@@ -6,8 +6,28 @@ on:
       - "v*"
 
 jobs:
+  # Pre-create the draft so electron-builder's parallel uploads all find
+  # and reuse it (otherwise they race and create duplicate releases)
+  draft:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: gh release create ${{ github.ref_name }} --draft --title ${{ github.ref_name }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build:
-    runs-on: windows-latest
+    needs: draft
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            args: --win nsis
+          - os: ubuntu-latest
+            args: --linux AppImage
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: write
     steps:
@@ -16,15 +36,18 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      # Pre-create the draft so electron-builder's parallel uploads all find
-      # and reuse it (otherwise they race and create duplicate releases)
-      - run: gh release create ${{ github.ref_name }} --draft --title ${{ github.ref_name }}
+      - run: npx electron-builder ${{ matrix.args }} --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: npx electron-builder --win nsis --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Publish the draft once all assets are up
+
+  # Publish the draft once all assets are up
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
       - run: gh release edit ${{ github.ref_name }} --draft=false
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

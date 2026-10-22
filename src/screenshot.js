@@ -123,7 +123,7 @@ async function selectRegion(captures) {
       });
       overlay.loadFile(path.join(__dirname, "overlay.html"), {
         query: {
-          img: `file:///${tempFiles[index].replace(/\\/g, "/")}`,
+          img: require("node:url").pathToFileURL(tempFiles[index]).href,
           displayId: String(display.id),
           pixelWidth: String(image.getSize().width),
           pixelHeight: String(image.getSize().height)

@@ -5,6 +5,9 @@ const { openDocument, SUPPORTED_EXTENSIONS } = require("./documentReader");
 const { saveDocument } = require("./documentWriter");
 const { captureScreenshot } = require("./screenshot");
 
+// Linux window/tray icons must be PNG; .ico only renders reliably on Windows.
+const APP_ICON = path.join(__dirname, "assets", process.platform === "win32" ? "icon.ico" : "icon-256.png");
+
 // Tray RAM: software rendering shrinks the always-alive GPU process ~90MB → ~21MB,
 // and running the network service in the main process drops its 14MB utility
 // process entirely. Measured tray-only total: 174MB → 92MB private.
@@ -62,7 +65,7 @@ function createWindow() {
     minHeight: 620,
     backgroundColor: settings.windowBackground,
     title: "DocOpen",
-    icon: path.join(__dirname, "assets", "icon.ico"),
+    icon: APP_ICON,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -151,7 +154,7 @@ function showMainWindow(onReady) {
 }
 
 function createTray() {
-  tray = new Tray(path.join(__dirname, "assets", "icon.ico"));
+  tray = new Tray(APP_ICON);
   tray.setToolTip("DocOpen");
   tray.on("double-click", () => showMainWindow());
   rebuildTrayMenu();
