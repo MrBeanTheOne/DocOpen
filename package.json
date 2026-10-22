@@ -15,7 +15,7 @@
     "build": "electron-builder --win nsis",
     "pack": "electron-builder --dir",
     "dist:win": "electron-builder --win nsis",
-    "dist:linux": "electron-builder --linux AppImage",
+    "dist:linux": "electron-builder --linux",
     "release": "electron-builder --win nsis --publish always"
   },
   "build": {
@@ -32,11 +32,20 @@
     },
     "linux": {
       "icon": "src/assets/icon-256.png",
-      "target": "AppImage",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "category": "Office",
       "executableName": "docopen",
       "synopsis": "Open Word, Excel, and PDF documents",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "maintainer": "Retile <mrbeantheone@users.noreply.github.com>",
+      "desktop": {
+        "entry": {
+          "MimeType": "application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;text/csv;text/plain;text/x-log;application/json;text/markdown;image/png;image/jpeg;image/gif;image/webp;image/bmp;image/svg+xml;image/vnd.microsoft.icon;image/avif"
+        }
+      }
     },
     "nsis": {
       "oneClick": false,
