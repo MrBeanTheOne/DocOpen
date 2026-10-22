@@ -5,6 +5,7 @@
   "author": "Retile",
   "license": "UNLICENSED",
   "main": "src/main.js",
+  "desktopName": "docopen.desktop",
   "private": true,
   "type": "commonjs",
   "scripts": {
@@ -32,7 +33,10 @@
     "linux": {
       "icon": "src/assets/icon-256.png",
       "target": "AppImage",
-      "category": "Office"
+      "category": "Office",
+      "executableName": "docopen",
+      "synopsis": "Open Word, Excel, and PDF documents",
+      "syncDesktopName": true
     },
     "nsis": {
       "oneClick": false,
@@ -102,5 +106,9 @@
   "devDependencies": {
     "electron": "^32.2.0",
     "electron-builder": "^26.15.3"
+  },
+  "allowScripts": {
+    "electron@32.3.3": true,
+    "electron-winstaller@5.4.0": true
   }
 }

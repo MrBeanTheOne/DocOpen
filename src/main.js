@@ -649,7 +649,17 @@ function getAutoUpdater() {
     autoUpdater.on("update-not-available", () => sendUpdateStatus("current"));
     autoUpdater.on("download-progress", (progress) => sendUpdateStatus("downloading", { percent: Math.round(progress.percent) }));
     autoUpdater.on("update-downloaded", (info) => sendUpdateStatus("ready", { version: info.version }));
-    autoUpdater.on("error", (error) => sendUpdateStatus("error", { message: String((error && error.message) || error) }));
+    autoUpdater.on("error", (error) => {
+      const message = String((error && error.message) || error);
+      // Feeds are per-platform (latest.yml vs latest-linux.yml), so a release
+      // published for the other platform only has no feed here. That means "no
+      // update for this platform", not a failure worth an error banner.
+      if (/cannot find latest.*\.yml/i.test(message)) {
+        sendUpdateStatus("current");
+        return;
+      }
+      sendUpdateStatus("error", { message });
+    });
   }
   return autoUpdater;
 }
