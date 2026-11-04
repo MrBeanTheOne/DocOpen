@@ -494,6 +494,24 @@ const TEST = `(async () => {
   settings.checkUpdatesOnLaunch = true;
   await saveSettings();
 
+  // 18. Many tabs: the strip overflows, but the active tab stays on screen and the wheel scrolls it.
+  while (tabs.length < 30) await createNewDocument("text");
+  const strip = document.querySelector("#tabStrip");
+  const onStrip = (index) => {
+    const r = strip.children[index].getBoundingClientRect();
+    const s = strip.getBoundingClientRect();
+    return r.left >= s.left - 1 && r.right <= s.right + 1;
+  };
+  check(strip.scrollWidth > strip.clientWidth, "30 tabs should overflow the strip");
+  check(onStrip(activeTabIndex), "the newest (active) tab should be scrolled into view");
+  const stripScroll = strip.scrollLeft;
+  strip.dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true, cancelable: true }));
+  check(strip.scrollLeft < stripScroll, "a vertical wheel should scroll the tab strip sideways");
+  activateTab(0);
+  check(onStrip(0), "activating the first tab should scroll it back into view");
+  tabs.forEach((tab) => (tab.isDirty = false));
+  setDirty(false);
+
   // Leave no crash-recovery bait behind: app.exit() skips before-quit cleanup.
   await window.documentOpener.clearAutosave();
 

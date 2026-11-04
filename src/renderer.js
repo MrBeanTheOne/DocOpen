@@ -890,7 +890,22 @@ function renderTabStrip() {
       return button;
     })
   );
+  // With many tabs the strip overflows (scrollbar hidden) — keep the active one on screen.
+  tabStrip.children[activeTabIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
+
+// A plain mouse wheel scrolls the tab strip sideways; otherwise overflowing tabs
+// are only reachable with Shift+wheel or Ctrl+Tab.
+tabStrip.addEventListener(
+  "wheel",
+  (event) => {
+    if (event.deltaY !== 0 && event.deltaX === 0) {
+      tabStrip.scrollLeft += event.deltaY;
+      event.preventDefault();
+    }
+  },
+  { passive: false }
+);
 
 async function createNewDocument(kind, creatorOptions) {
   closeNewMenu();
