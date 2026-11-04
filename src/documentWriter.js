@@ -806,17 +806,19 @@ function createRelRegistry() {
 // Fetch any http(s) <img> sources and inline them as data URLs so they embed
 // into the .docx like pasted images. Unreachable images are left as-is (dropped).
 async function inlineRemoteImages(html) {
-  const urls = [...String(html).matchAll(/<img[^>]+src="(https?:\/\/[^"]+)"/gi)].map((match) => match[1]);
+  // Markdown → .docx export embeds remote images. https + image/* only (same as
+  // the renderer CSP), so main can't be steered at plain-http intranet hosts.
+  const urls = [...String(html).matchAll(/<img[^>]+src="(https:\/\/[^"]+)"/gi)].map((match) => match[1]);
   let result = String(html);
 
   for (const url of [...new Set(urls)]) {
     try {
       const response = await fetch(url);
-      if (!response.ok) {
+      const mime = (response.headers.get("content-type") || "").split(";")[0].trim();
+      if (!response.ok || !mime.startsWith("image/")) {
         continue;
       }
       const buffer = Buffer.from(await response.arrayBuffer());
-      const mime = response.headers.get("content-type") || "image/png";
       result = result.split(url).join(`data:${mime};base64,${buffer.toString("base64")}`);
     } catch {
       // Leave the original URL in place; renderImage will drop it safely.

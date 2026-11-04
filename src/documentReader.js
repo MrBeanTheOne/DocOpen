@@ -10,6 +10,8 @@ const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bm
 const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown"]);
 const SUPPORTED_EXTENSIONS = new Set([".docx", ".xlsx", ".csv", ".pdf", ...MARKDOWN_EXTENSIONS, ...TEXT_EXTENSIONS, ...IMAGE_EXTENSIONS]);
 
+const MAX_PARSED_FILE_BYTES = 100 * 1024 * 1024;
+
 async function openDocument(filePath) {
   const extension = path.extname(filePath).toLowerCase();
 
@@ -21,12 +23,23 @@ async function openDocument(filePath) {
   }
 
   try {
-    if (extension === ".docx") {
-      return await openWordDocument(filePath);
-    }
-
     if (extension === ".pdf") {
       return await openPdfDocument(filePath);
+    }
+
+    if (IMAGE_EXTENSIONS.has(extension)) {
+      return await openImageDocument(filePath, extension);
+    }
+
+    // Everything below is parsed in the main process, which also runs the tray
+    // and all IPC — a huge file would freeze the whole app. (PDFs and images are
+    // handed to Chromium by URL instead.)
+    if ((await fs.stat(filePath)).size > MAX_PARSED_FILE_BYTES) {
+      return { ok: false, error: "This file is too large to open (limit 100 MB)." };
+    }
+
+    if (extension === ".docx") {
+      return await openWordDocument(filePath);
     }
 
     if (MARKDOWN_EXTENSIONS.has(extension)) {
@@ -35,10 +48,6 @@ async function openDocument(filePath) {
 
     if (TEXT_EXTENSIONS.has(extension)) {
       return await openTextDocument(filePath, extension);
-    }
-
-    if (IMAGE_EXTENSIONS.has(extension)) {
-      return await openImageDocument(filePath, extension);
     }
 
     return await openWorkbook(filePath, extension);
@@ -275,5 +284,6 @@ function trimTrailingEmptyRows(rows) {
 
 module.exports = {
   openDocument,
-  SUPPORTED_EXTENSIONS
+  SUPPORTED_EXTENSIONS,
+  IMAGE_EXTENSIONS
 };

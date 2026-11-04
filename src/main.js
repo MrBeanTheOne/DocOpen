@@ -1,7 +1,7 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, shell } = require("electron");
-const { openDocument, SUPPORTED_EXTENSIONS } = require("./documentReader");
+const { openDocument, SUPPORTED_EXTENSIONS, IMAGE_EXTENSIONS } = require("./documentReader");
 const { saveDocument } = require("./documentWriter");
 const { captureScreenshot } = require("./screenshot");
 
@@ -71,8 +71,20 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
+  });
+
+  // Previews keep http/https/mailto links. A click must open the browser, never
+  // navigate this window — the preload bridge would follow it to the remote page.
+  // Also blocks a stray file drop from replacing the app with file://… (tabs lost).
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    event.preventDefault();
+    openExternalLink(url);
+  });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openExternalLink(url);
+    return { action: "deny" };
   });
 
   mainWindow.loadFile(path.join(__dirname, "index.html"));
@@ -113,6 +125,12 @@ function createWindow() {
       app.quit();
     }
   });
+}
+
+function openExternalLink(url) {
+  if (/^(https?|mailto):/i.test(url)) {
+    shell.openExternal(url);
+  }
 }
 
 app.whenReady().then(() => {
@@ -441,7 +459,8 @@ ipcMain.handle("clipboard:readImage", () => {
 });
 
 ipcMain.handle("document:revealPath", async (_event, filePath) => {
-  const validation = await validateRevealPath(filePath);
+  // Only ever used for backups, which keep the original's (supported) extension.
+  const validation = await validateOpenPath(filePath);
   if (!validation.ok) {
     return validation;
   }
@@ -461,7 +480,7 @@ function getSaveFilters(kind, defaultExtension) {
 
   if (kind === "markdown") {
     return [
-      { name: "Markdown", extensions: ["md"] },
+      { name: "Markdown", extensions: ["md", "markdown"] },
       { name: "Word document", extensions: ["docx"] },
       { name: "Text file", extensions: ["txt"] }
     ];
@@ -493,11 +512,14 @@ function getSaveFilters(kind, defaultExtension) {
 
 async function openPathInWindow(filePath) {
   const result = await openVerifiedPath(filePath);
-  mainWindow.webContents.send("document:openedFromSystem", result);
+  // The window can close to tray while the file is still being read.
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("document:openedFromSystem", result);
+  }
 }
 
 function findSupportedFileArg(argv) {
-  return argv.find((arg) => SUPPORTED_EXTENSIONS.has(path.extname(arg).toLowerCase()));
+  return argv.find((arg) => !arg.startsWith("-") && SUPPORTED_EXTENSIONS.has(path.extname(arg).toLowerCase()));
 }
 
 async function openVerifiedPath(filePath) {
@@ -529,21 +551,6 @@ async function validateOpenPath(filePath) {
     }
   } catch {
     return { ok: false, error: "The document could not be found." };
-  }
-
-  return { ok: true, filePath: resolvedPath };
-}
-
-async function validateRevealPath(filePath) {
-  if (typeof filePath !== "string" || filePath.trim() === "") {
-    return { ok: false, error: "No path was provided." };
-  }
-
-  const resolvedPath = path.resolve(filePath);
-  try {
-    await fs.access(resolvedPath);
-  } catch {
-    return { ok: false, error: "The file could not be found." };
   }
 
   return { ok: true, filePath: resolvedPath };
@@ -597,7 +604,11 @@ function validateSavePayload(payload, options = {}) {
     safePayload.markdown = String(payload.markdown || "");
   } else if (payload.kind === "image") {
     const dataUrl = typeof payload.dataUrl === "string" && /^data:image\/(png|jpeg);base64,/.test(payload.dataUrl) ? payload.dataUrl : "";
-    const sourcePath = typeof payload.sourcePath === "string" && payload.sourcePath.trim() !== "" ? path.resolve(payload.sourcePath) : "";
+    // sourcePath is byte-copied on an unedited Save As — never let it name a non-image file.
+    const sourcePath =
+      typeof payload.sourcePath === "string" && IMAGE_EXTENSIONS.has(path.extname(payload.sourcePath).toLowerCase())
+        ? path.resolve(payload.sourcePath)
+        : "";
     if (!dataUrl && !sourcePath) {
       return { ok: false, error: "There is no image data to save." };
     }

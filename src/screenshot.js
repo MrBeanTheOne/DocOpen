@@ -51,7 +51,8 @@ function compositeCaptures(captures) {
 // Fullscreen frozen-image overlays, one per display; the user drags a rectangle
 // on whichever screen they want. Resolves with the cropped image, or null on Escape.
 async function selectRegion(captures) {
-  const tempDir = app.getPath("temp");
+  // Private dir: full-screen captures must not sit at a guessable shared-temp path.
+  const tempDir = await fs.mkdtemp(path.join(app.getPath("temp"), "docopen-snip-"));
   const tempFiles = [];
   const overlays = [];
 
@@ -61,7 +62,7 @@ async function selectRegion(captures) {
     ipcMain.removeAllListeners("screenshot:regionDone");
     ipcMain.removeAllListeners("screenshot:regionCancel");
     overlays.forEach((w) => !w.isDestroyed() && w.destroy());
-    tempFiles.forEach((f) => fs.unlink(f).catch(() => {}));
+    fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   };
 
   for (const { display, image } of captures) {

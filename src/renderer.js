@@ -643,10 +643,25 @@ dropZone.addEventListener("dragleave", () => {
   }
 });
 
-dropZone.addEventListener("drop", async (event) => {
-  event.preventDefault();
+dropZone.addEventListener("drop", () => {
   dragDepth = 0;
   dropZone.classList.remove("is-dragging");
+});
+
+// Files dropped anywhere in the window open as tabs (the dropZone drop bubbles
+// here too). Without this, a drop outside dropZone navigates the window away.
+// Text drags (no files) keep their native editor behavior.
+window.addEventListener("dragover", (event) => {
+  if (hasDraggedFiles(event)) {
+    event.preventDefault();
+  }
+});
+
+window.addEventListener("drop", async (event) => {
+  if (!hasDraggedFiles(event)) {
+    return;
+  }
+  event.preventDefault();
 
   const file = event.dataTransfer.files[0];
   if (!file) {
