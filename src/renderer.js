@@ -2848,11 +2848,13 @@ async function restoreAutosave() {
     return;
   }
 
+  // Snapshot once, up front: the restored tabs aren't presented until the end,
+  // so a per-entry snapshot would overwrite each one with the on-screen document.
+  snapshotActiveTab();
   for (const entry of documents) {
-    if (!entry?.document?.kind) {
+    if (!isRestorableDocument(entry?.document)) {
       continue;
     }
-    snapshotActiveTab();
     const tab = createDocumentTab(entry.document);
     // ponytail: lastSavedSnapshot is the restored (dirty) state, so Revert
     // returns here rather than to the on-disk file after a restore.
@@ -2863,6 +2865,30 @@ async function restoreAutosave() {
   }
   presentActiveTab();
   setStatus("Restored unsaved work");
+}
+
+// autosave.json is plain JSON on disk — only restore the shapes the renderers
+// expect, and only local file URLs (an https fileUrl would load a remote image).
+function isRestorableDocument(doc) {
+  if (!doc || typeof doc !== "object" || typeof (doc.filePath ?? "") !== "string") {
+    return false;
+  }
+  if (doc.fileUrl && !/^file:/i.test(String(doc.fileUrl))) {
+    return false;
+  }
+  switch (doc.kind) {
+    case "word":
+      return typeof doc.html === "string";
+    case "markdown":
+    case "text":
+      return typeof doc.text === "string";
+    case "workbook":
+      return Array.isArray(doc.sheets) && doc.sheets.length > 0 && doc.sheets.every((sheet) => Array.isArray(sheet?.rows));
+    case "image":
+      return !doc.dataUrl || /^data:image\/(png|jpeg);base64,/.test(String(doc.dataUrl));
+    default:
+      return false; // pdf is never dirty; anything else is unknown
+  }
 }
 
 setInterval(autosaveTick, AUTOSAVE_INTERVAL_MS);

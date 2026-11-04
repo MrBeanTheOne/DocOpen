@@ -26,8 +26,21 @@ function checkFormulaEvaluator() {
   assert(formula.evaluateCellDisplay(cyclic, 0, 0) === "#REF!", "Expected a formula cycle to show #REF!");
 }
 
+function checkMarkdownInline() {
+  // markdown.js is a renderer classic script (globals, no exports) — run it in a vm context.
+  const vm = require("node:vm");
+  const md = vm.createContext({ URL });
+  vm.runInContext(require("node:fs").readFileSync(path.join(__dirname, "../src/markdown.js"), "utf8"), md);
+  const out = md.formatMarkdownText("[**l**](https://x/a*b*c__d__?e=1&f=2) ![a*b*](https://x/i*j*.png)");
+  assert(
+    out === '<a href="https://x/a*b*c__d__?e=1&amp;f=2"><strong>l</strong></a> <img src="https://x/i*j*.png" alt="a*b*" />',
+    `Expected emphasis to skip link/image attributes, got ${out}`
+  );
+}
+
 async function main() {
   checkFormulaEvaluator();
+  checkMarkdownInline();
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "docopen-"));
   const xlsxPath = path.join(tempDir, "sample.xlsx");
   const csvPath = path.join(tempDir, "sample.csv");
@@ -65,6 +78,8 @@ async function main() {
   assert(workbook.sheets[0].rows[1][0] === "Coffee", "Expected .xlsx cell A2 to match");
   workbook.sheets[0].rows[1][0] = "Tea";
   workbook.sheets[0].rows.push(["Total", "=SUM(B2:B3)"]);
+  workbook.sheets[0].rows.push(["00123", "12345678901234567890", "0x1A", "1.50"]);
+  assert(workbook.sheets[0].rows[2][2] === "2026-11-03", "Expected .xlsx date to read as its UTC calendar day");
   workbook.sheets[0].columnWidths = [180, 96];
   workbook.sheets[0].rowHeights = [30, 44, 30];
   const savedWorkbook = await saveDocument(workbook);
@@ -86,10 +101,14 @@ async function main() {
   await rawWorkbook.xlsx.readFile(xlsxPath);
   assert(typeof rawWorkbook.worksheets[0].getCell("B2").value === "number", "Expected numeric string cells to save as numbers");
   assert(rawWorkbook.worksheets[0].getCell("B4").value?.formula === "SUM(B2:B3)", "Expected formula cells to save as live formulas");
+  const rawCell = (ref) => rawWorkbook.worksheets[0].getCell(ref).value;
+  assert(rawCell("A5") === "00123" && rawCell("B5") === "12345678901234567890" && rawCell("C5") === "0x1A", "Expected ID-like strings to stay text");
+  assert(rawCell("D5") === 1.5, "Expected plain decimals to save as numbers");
+  assert(rawCell("C3") instanceof Date && rawCell("C3").toISOString().startsWith("2026-11-03"), "Expected ISO date text to save as a real date");
 
   const csv = await openDocument(csvPath);
   assert(csv.ok, "Expected sample .csv to open");
-  assert(csv.sheets[0].rows[2][1] === "12", "Expected .csv cell B3 to match");
+  assert(csv.sheets[0].rows[2][1] === "12.00", "Expected .csv cell B3 to keep its text as written");
   csv.sheets[0].rows[2][1] = "14";
   const savedCsv = await saveDocument(csv);
   assert(savedCsv.ok, "Expected sample .csv to save");
@@ -150,6 +169,22 @@ async function main() {
   assert(reopenedRichWord.html.includes("<table"), "Expected reopened .docx to render the table");
   assert(reopenedRichWord.html.includes("<a "), "Expected reopened .docx to render the hyperlink");
   assert(reopenedRichWord.html.includes("<img"), "Expected reopened .docx to render the image");
+
+  // The Word writer must keep text wherever it sits: bare text beside blocks,
+  // text after nested blocks, nested lists/tables, h4-h6, line breaks.
+  const savedNestedWord = await saveDocument({
+    ...word,
+    html:
+      "intro<div>alpha<div>beta</div>gamma</div><ol><li>one<ul><li>two</li></ul></li><li>three</li></ol>" +
+      "<table><tr><td>outer<table><tr><td>inner</td></tr></table></td><td>right</td></tr></table><h4>small</h4><p>line1<br>line2</p>",
+    text: ""
+  });
+  assert(savedNestedWord.ok, "Expected nested .docx to save");
+  const nestedText = (await require("mammoth").extractRawText({ path: docxPath })).value;
+  for (const expected of ["intro", "alpha", "beta", "gamma", "1. one", "• two", "2. three", "outer", "inner", "right", "small"]) {
+    assert(nestedText.includes(expected), `Expected saved .docx to keep ${JSON.stringify(expected)}, got ${JSON.stringify(nestedText)}`);
+  }
+  assert(/line1<br \/>line2/.test((await openDocument(docxPath)).html), "Expected <br> to save as a Word line break");
 
   const unsafeWord = await openDocument(docxPath);
   const savedUnsafeWord = await saveDocument({
@@ -293,7 +328,7 @@ async function writeSampleWorkbook(filePath) {
   worksheet.addRows([
     ["Name", "Amount"],
     ["Coffee", 4.25],
-    ["Notebook", 12]
+    ["Notebook", 12, new Date(Date.UTC(2026, 10, 3))]
   ]);
   await workbook.xlsx.writeFile(filePath);
 }

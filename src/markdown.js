@@ -167,21 +167,26 @@ function renderMarkdownInline(value) {
 }
 
 function formatMarkdownText(text) {
+  // text is escaped once up front, so captured urls/alts are already attribute-safe.
+  // Attribute values sit behind placeholders while the emphasis regexes run, or a
+  // "*" / "__" inside a URL turns into <em>/<strong> inside the href/src.
+  const attrs = [];
+  const keep = (value) => `\u0000${attrs.push(value) - 1}\u0000`;
   let html = escapeHtml(text);
   html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_match, alt, url) => {
     const safeUrl = safePreviewImage(url);
-    return safeUrl ? `<img src="${escapeHtml(safeUrl)}" alt="${alt}" />` : escapeHtml(alt);
+    return safeUrl ? `<img src="${keep(safeUrl)}" alt="${keep(alt)}" />` : alt;
+  });
+  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, label, url) => {
+    const safeUrl = safePreviewLink(url);
+    return safeUrl ? `<a href="${keep(safeUrl)}">${label}</a>` : label;
   });
   html = html.replace(/~~([^~]+)~~/g, "<s>$1</s>");
   html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   html = html.replace(/__([^_]+)__/g, "<strong>$1</strong>");
   html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
   html = html.replace(/\b_([^_]+)_\b/g, "<em>$1</em>");
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, label, url) => {
-    const safeUrl = safePreviewLink(url);
-    return safeUrl ? `<a href="${escapeHtml(safeUrl)}">${label}</a>` : label;
-  });
-  return html;
+  return html.replace(/\u0000(\d+)\u0000/g, (match, index) => attrs[index] ?? match);
 }
 
 function safePreviewImage(value) {

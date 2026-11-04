@@ -142,7 +142,8 @@ async function openWorkbook(filePath, extension) {
 
   if (extension === ".csv") {
     const metadata = await fileMetadata(filePath);
-    const worksheet = await workbook.csv.readFile(filePath);
+    // Keep every cell as written; ExcelJS's default map turns "00123" into 123 and reparses dates.
+    const worksheet = await workbook.csv.readFile(filePath, { map: (value) => value });
 
     return {
       ok: true,
@@ -222,7 +223,10 @@ function formatCellValue(value) {
   }
 
   if (value instanceof Date) {
-    return value.toLocaleDateString();
+    // ExcelJS dates are UTC; local formatting showed them a day early west of UTC.
+    // ISO text also lets documentWriter turn them back into real dates on save.
+    const iso = value.toISOString();
+    return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso.slice(0, 19).replace("T", " ");
   }
 
   if (typeof value === "object") {

@@ -36,6 +36,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - run: npm run smoke
       - run: npx electron-builder ${{ matrix.args }} --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

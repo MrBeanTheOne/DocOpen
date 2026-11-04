@@ -74,7 +74,24 @@ async function createBackup(filePath) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const backupPath = path.join(parsed.dir, `${parsed.name}.${stamp}.bak${parsed.ext}`);
   await fs.copyFile(filePath, backupPath);
+  await pruneBackups(parsed).catch(() => {}); // litter cleanup must never fail a save
   return backupPath;
+}
+
+// Every save drops a .bak beside the file; keep only the newest few per file.
+const MAX_BACKUPS_PER_FILE = 5;
+
+async function pruneBackups(parsed) {
+  const prefix = `${parsed.name}.`;
+  const suffix = `.bak${parsed.ext}`;
+  const stampPattern = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/;
+  const backups = (await fs.readdir(parsed.dir))
+    .filter((name) => name.startsWith(prefix) && name.endsWith(suffix))
+    .filter((name) => stampPattern.test(name.slice(prefix.length, -suffix.length)))
+    .sort(); // ISO stamps sort chronologically
+  for (const name of backups.slice(0, -MAX_BACKUPS_PER_FILE)) {
+    await fs.rm(path.join(parsed.dir, name), { force: true });
+  }
 }
 
 async function createTempSavePath(filePath, extension) {
@@ -99,7 +116,17 @@ async function createTempSavePath(filePath, extension) {
 }
 
 async function replaceWithTempFile(tempPath, targetPath) {
-  await fs.copyFile(tempPath, targetPath);
+  // rename is atomic (same dir) — a crash can't leave a half-written file.
+  // Windows refuses it while another app holds the target open without
+  // delete-sharing; fall back to the in-place copy (the .bak still covers us).
+  try {
+    await fs.rename(tempPath, targetPath);
+  } catch (error) {
+    if (!["EPERM", "EACCES", "EBUSY"].includes(error?.code)) {
+      throw error;
+    }
+    await fs.copyFile(tempPath, targetPath);
+  }
 }
 
 async function removeTempFile(tempPath) {
@@ -175,8 +202,24 @@ function workbookCellValue(value) {
   if (trimmed.startsWith("=") && trimmed.length > 1) {
     return { formula: trimmed.slice(1) };
   }
-  if (trimmed !== "" && !Number.isNaN(Number(trimmed))) {
-    return Number(trimmed);
+  // Only plain decimals become numbers. Hex ("0x1A") stays text, and so do
+  // leading-zero codes ("00123") and 16+ digit IDs — Excel would strip the
+  // zeros / round past 15 digits.
+  const number = Number(trimmed);
+  if (
+    /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(trimmed) &&
+    !/^[-+]?0\d/.test(trimmed) &&
+    !/^[-+]?\d{16,}$/.test(trimmed) &&
+    Number.isFinite(number)
+  ) {
+    return number;
+  }
+  // documentReader shows dates as ISO text; write them back as real dates.
+  if (/^\d{4}-\d\d-\d\d(?: \d\d:\d\d:\d\d)?$/.test(trimmed)) {
+    const date = new Date(`${trimmed.replace(" ", "T")}Z`);
+    if (!Number.isNaN(date.getTime())) {
+      return date;
+    }
   }
   return value;
 }
@@ -290,132 +333,143 @@ function textToWordBlocks(text) {
     }));
 }
 
+// Top-level tables are split out depth-aware, so a nested table stays inside
+// its cell (cells recurse back into this function).
 function htmlToWordBlocks(html) {
   const source = String(html);
   const blocks = [];
-  const tablePattern = /<table[\s\S]*?<\/table>/gi;
-  let lastIndex = 0;
-  let match;
+  let depth = 0;
+  let chunkStart = 0;
+  let tableStart = 0;
 
-  while ((match = tablePattern.exec(source))) {
-    blocks.push(...paragraphsFromHtml(source.slice(lastIndex, match.index)));
-    blocks.push(parseTableBlock(match[0]));
-    lastIndex = tablePattern.lastIndex;
-  }
-
-  blocks.push(...paragraphsFromHtml(source.slice(lastIndex)));
-
-  if (blocks.length > 0) {
-    return blocks;
-  }
-
-  const fallbackText = stripHtml(source).trim();
-  return fallbackText ? textToWordBlocks(fallbackText) : [];
-}
-
-function paragraphsFromHtml(html) {
-  const blocks = [];
-  const normalized = String(html)
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|h1|h2|h3|li)>/gi, "</$1>\n");
-  const blockPattern = /<(h1|h2|h3|p|div|li)([^>]*)>([\s\S]*?)<\/\1>/gi;
-  let match;
-
-  while ((match = blockPattern.exec(normalized))) {
-    const tagName = match[1].toLowerCase();
-    const blockAttributes = parseTagAttributes(match[2] || "");
-    const segments = parseInlineSegments(match[3]);
-    const hasContent = segments.some((segment) => segment.image || (segment.text && segment.text.trim() !== ""));
-
-    if (hasContent) {
-      blocks.push({
-        tagName,
-        alignment: alignmentFromAttributes(blockAttributes),
-        segments: tagName === "li" ? [{ text: "- " }, ...segments] : segments
-      });
+  for (const match of source.matchAll(/<(\/?)table\b[^>]*>/gi)) {
+    if (!match[1]) {
+      if (depth++ === 0) {
+        blocks.push(...paragraphsFromHtml(source.slice(chunkStart, match.index)));
+        tableStart = match.index;
+      }
+    } else if (depth > 0 && --depth === 0) {
+      chunkStart = match.index + match[0].length;
+      blocks.push(parseTableBlock(source.slice(tableStart, chunkStart)));
     }
   }
 
-  if (blocks.length > 0) {
-    return blocks;
+  // An unclosed table falls through to the paragraph walker rather than vanishing.
+  blocks.push(...paragraphsFromHtml(source.slice(depth > 0 ? tableStart : chunkStart)));
+  return blocks;
+}
+
+const WORD_BLOCK_TAGS = new Set(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "ul", "ol", "blockquote", "pre", "hr"]);
+const WORD_PARAGRAPH_TAGS = new Set(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "pre"]);
+
+// One pass over the tokens with a stack of open blocks. Every block boundary
+// flushes the text before it, so text is never dropped wherever it sits
+// (bare text beside a <div>, text after a nested block, ...).
+// ponytail: lists are "1. " / "• " text with indent, not Word numbering.xml —
+// add real numbering if users need Word-native list editing.
+function paragraphsFromHtml(html) {
+  const blocks = [];
+  const stack = [];
+  const state = { bold: false, italic: false, underline: false, strike: false, color: null, backgroundColor: null, fontFamily: null, fontSize: null, link: null };
+  let segments = [];
+  let explicit = false; // an explicit <p>/<div>/<li>… keeps its line even when blank
+  let listMarker = null; // waits for the <li>'s first paragraph
+  const innermost = (pattern) => [...stack].reverse().find((entry) => pattern.test(entry.tagName));
+
+  const flush = (keepEmpty) => {
+    if (segments.at(-1)?.text === "\n") {
+      segments.pop(); // a trailing <br> is only the browser's blank-line placeholder
+    }
+    const hasContent = segments.some((segment) => segment.image || segment.text.trim() !== "");
+    if (hasContent || (keepEmpty && explicit)) {
+      blocks.push({
+        tagName: innermost(/^(h[1-6]|pre)$/)?.tagName || null,
+        alignment: [...stack].reverse().find((entry) => entry.alignment)?.alignment || null,
+        indent: stack.filter((entry) => /^[uo]l$/.test(entry.tagName)).length * 360 + stack.filter((entry) => entry.tagName === "blockquote").length * 720,
+        segments: [...(listMarker ? [{ text: listMarker }] : []), ...(hasContent ? segments : [{ text: "" }])]
+      });
+      listMarker = null;
+    }
+    segments = [];
+    explicit = false;
+  };
+
+  for (const [token] of String(html).matchAll(/<\/?[^>]+>|[^<]+/g)) {
+    if (!token.startsWith("<")) {
+      // Collapse source whitespace like a browser does (&nbsp; is still an entity here); <pre> keeps it.
+      const text = decodeHtml(innermost(/^pre$/) ? token : token.replace(/[ \t\r\n]+/g, " "));
+      if (text) {
+        segments.push({ ...state, text });
+      }
+      continue;
+    }
+
+    const closing = token.startsWith("</");
+    const tagName = token.match(/^<\/?\s*([a-z0-9]+)/i)?.[1]?.toLowerCase();
+    const attributes = closing ? {} : parseTagAttributes(token);
+
+    if (tagName === "br") {
+      segments.push({ ...state, text: "\n" });
+    } else if (tagName === "img") {
+      if (!closing && isSafeImageSource(attributes.src)) {
+        segments.push({ image: { dataUrl: attributes.src }, link: state.link });
+      }
+    } else if (tagName === "input") {
+      if (attributes.type === "checkbox") {
+        segments.push({ ...state, text: /\schecked\b/i.test(token) ? "☒" : "☐" }); // markdown task items
+      }
+    } else if (WORD_BLOCK_TAGS.has(tagName)) {
+      flush(closing);
+      if (closing) {
+        const index = stack.map((entry) => entry.tagName).lastIndexOf(tagName);
+        if (index >= 0) {
+          stack.length = index;
+        }
+      } else if (tagName === "hr") {
+        blocks.push({ rule: true, segments: [{ text: "" }] });
+      } else {
+        const list = innermost(/^[uo]l$/);
+        stack.push({ tagName, alignment: alignmentFromAttributes(attributes), counter: 0 });
+        if (tagName === "li") {
+          listMarker = list?.tagName === "ol" ? `${(list.counter += 1)}. ` : "• ";
+        }
+        explicit = WORD_PARAGRAPH_TAGS.has(tagName);
+      }
+    } else {
+      updateInlineState(token, state);
+    }
   }
 
-  const fallbackText = stripHtml(normalized).trim();
-  return fallbackText ? textToWordBlocks(fallbackText) : [];
+  flush(false);
+  return blocks;
 }
 
 function parseTableBlock(tableHtml) {
   const rows = [];
-  const rowPattern = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
-  let rowMatch;
+  let depth = 0;
+  let row = null;
+  let cellStart = -1;
 
-  while ((rowMatch = rowPattern.exec(tableHtml))) {
-    const cells = [];
-    const cellPattern = /<(t[dh])[^>]*>([\s\S]*?)<\/\1>/gi;
-    let cellMatch;
-
-    while ((cellMatch = cellPattern.exec(rowMatch[1]))) {
-      cells.push({ segments: parseInlineSegments(cellMatch[2]) });
-    }
-
-    if (cells.length > 0) {
-      rows.push(cells);
-    }
-  }
-
-  return { type: "table", rows };
-}
-
-function parseInlineSegments(html) {
-  const segments = [];
-  const state = {
-    bold: false,
-    italic: false,
-    underline: false,
-    strike: false,
-    color: null,
-    backgroundColor: null,
-    fontFamily: null,
-    fontSize: null,
-    link: null
-  };
-  const tokenPattern = /<\/?[^>]+>|[^<]+/g;
-  let match;
-
-  while ((match = tokenPattern.exec(html))) {
-    const token = match[0];
-
-    if (token.startsWith("<")) {
-      const tagName = token.match(/^<\s*([a-z0-9]+)/i)?.[1]?.toLowerCase();
-      if (tagName === "img" && !token.startsWith("</")) {
-        const attributes = parseTagAttributes(token);
-        if (isSafeImageSource(attributes.src)) {
-          segments.push({ image: { dataUrl: attributes.src }, link: state.link });
-        }
-        continue;
+  for (const match of tableHtml.matchAll(/<(\/?)(table|tr|td|th)\b[^>]*>/gi)) {
+    const closing = Boolean(match[1]);
+    const tagName = match[2].toLowerCase();
+    if (tagName === "table") {
+      depth += closing ? -1 : 1;
+    } else if (depth !== 1) {
+      continue; // a nested table's rows/cells belong to the cell that holds it
+    } else if (tagName === "tr") {
+      if (!closing) {
+        rows.push((row = []));
       }
-      updateInlineState(token, state);
-      continue;
-    }
-
-    const text = decodeHtml(stripHtml(token));
-    if (text) {
-      segments.push({
-        text,
-        bold: state.bold,
-        italic: state.italic,
-        underline: state.underline,
-        strike: state.strike,
-        color: state.color,
-        backgroundColor: state.backgroundColor,
-        fontFamily: state.fontFamily,
-        fontSize: state.fontSize,
-        link: state.link
-      });
+    } else if (!closing) {
+      cellStart = match.index + match[0].length;
+    } else if (row && cellStart >= 0) {
+      row.push({ blocks: htmlToWordBlocks(tableHtml.slice(cellStart, match.index)) });
+      cellStart = -1;
     }
   }
 
-  return segments.length > 0 ? segments : [{ text: decodeHtml(stripHtml(html)) }];
+  return { type: "table", rows: rows.filter((cells) => cells.length > 0) };
 }
 
 function updateInlineState(token, state) {
@@ -432,6 +486,8 @@ function updateInlineState(token, state) {
     state.underline = !closing;
   } else if (tagName === "s" || tagName === "strike" || tagName === "del") {
     state.strike = !closing;
+  } else if (tagName === "code") {
+    state.fontFamily = closing ? null : "Consolas";
   } else if (tagName === "font") {
     state.color = closing ? null : normalizeColor(attributes.color) || state.color;
     state.fontFamily = closing ? null : cleanFontFamily(attributes.face) || state.fontFamily;
@@ -511,10 +567,10 @@ function renderTable(block, ctx) {
     .map((row) => {
       let cells = "";
       for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
-        const cell = row[columnIndex];
-        const segments = cell && cell.segments && cell.segments.length > 0 ? cell.segments : [{ text: "" }];
-        const paragraph = renderParagraph({ segments }, ctx);
-        cells += `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>${paragraph}</w:tc>`;
+        const blocks = row[columnIndex]?.blocks?.length ? row[columnIndex].blocks : [{ segments: [{ text: "" }] }];
+        // A cell must end with a paragraph, even when its last block is a nested table.
+        const trailing = blocks.at(-1).type === "table" ? "<w:p/>" : "";
+        cells += `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>${blocks.map((block) => renderBlock(block, ctx)).join("")}${trailing}</w:tc>`;
       }
       return `<w:tr>${cells}</w:tr>`;
     })
@@ -541,14 +597,21 @@ function renderImage(image, ctx) {
 }
 
 function paragraphPropertiesFor(block) {
+  // Element order inside w:pPr is fixed by the OOXML schema: pBdr, spacing, ind, jc.
   const properties = [];
+
+  if (block.rule) {
+    properties.push('<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>');
+  }
 
   if (block.tagName === "h1") {
     properties.push('<w:spacing w:before="240" w:after="120"/>');
+  } else if (/^h[2-6]$/.test(block.tagName || "")) {
+    properties.push('<w:spacing w:before="180" w:after="90"/>');
   }
 
-  if (block.tagName === "h2" || block.tagName === "h3") {
-    properties.push('<w:spacing w:before="180" w:after="90"/>');
+  if (block.indent) {
+    properties.push(`<w:ind w:left="${block.indent}"/>`);
   }
 
   if (block.alignment) {
@@ -565,7 +628,7 @@ function wordRun(segment, tagName) {
     properties.push(`<w:rStyle w:val="${segment.styleId}"/>`);
   }
 
-  if (segment.bold || tagName === "h1" || tagName === "h2" || tagName === "h3") {
+  if (segment.bold || /^h[1-6]$/.test(tagName || "")) {
     properties.push("<w:b/>");
   }
 
@@ -581,8 +644,8 @@ function wordRun(segment, tagName) {
     properties.push("<w:strike/>");
   }
 
-  if (segment.fontFamily) {
-    const family = escapeXml(segment.fontFamily);
+  if (segment.fontFamily || tagName === "pre") {
+    const family = escapeXml(segment.fontFamily || "Consolas");
     properties.push(`<w:rFonts w:ascii="${family}" w:hAnsi="${family}"/>`);
   }
 
@@ -605,7 +668,9 @@ function wordRun(segment, tagName) {
   }
 
   const runProperties = properties.length > 0 ? `<w:rPr>${properties.join("")}</w:rPr>` : "";
-  return `<w:r>${runProperties}<w:t xml:space="preserve">${escapeXml(segment.text)}</w:t></w:r>`;
+  // "\n" comes from <br> and <pre>; inside w:t Word would show it as a space.
+  const text = escapeXml(segment.text).split("\n").join('</w:t><w:br/><w:t xml:space="preserve">');
+  return `<w:r>${runProperties}<w:t xml:space="preserve">${text}</w:t></w:r>`;
 }
 
 function parseTagAttributes(token) {
@@ -743,10 +808,6 @@ function cssFontSizeToHalfPoints(value) {
   }
 
   return fontSizeValueToHalfPoints(numericValue);
-}
-
-function stripHtml(value) {
-  return String(value).replace(/<[^>]*>/g, "");
 }
 
 function decodeHtml(value) {

@@ -287,13 +287,18 @@ const TEST = `(async () => {
   const tabCountBeforeRestore = tabs.length;
   await window.documentOpener.writeAutosave({
     savedAt: "test",
-    documents: [{ document: { kind: "text", fileName: "restored.txt", extension: ".txt", text: "restored text" }, editMode: true }]
+    documents: [
+      { document: { kind: "text", fileName: "first.txt", extension: ".txt", text: "first text" } },
+      { document: { kind: "image", fileName: "x.png", extension: ".png", fileUrl: "https://example.com/x.png" } },
+      { document: { kind: "text", fileName: "restored.txt", extension: ".txt", text: "restored text" }, editMode: true }
+    ]
   });
   const restorePromise = restoreAutosave();
   await new Promise((resolve) => setTimeout(resolve, 80));
   document.querySelector("#dialogPrimaryButton").click();
   await restorePromise;
-  check(tabs.length === tabCountBeforeRestore + 1, "restore should add a tab for the recovered document");
+  check(tabs.length === tabCountBeforeRestore + 2, "restore should add a tab per valid document and drop a remote fileUrl");
+  check(tabs[tabs.length - 2]?.document?.text === "first text", "restoring several documents must keep each one's own content");
   check(currentDocument.text === "restored text", "restore should present the recovered content");
   check(isDirty, "a restored document should be dirty");
   await autosaveTick();
