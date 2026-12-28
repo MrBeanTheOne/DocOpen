@@ -25,6 +25,7 @@ struct Rig {
     app: App,
     dir: TempDir,
     time: f64,
+    width: f32,
 }
 
 impl Rig {
@@ -34,7 +35,7 @@ impl Rig {
         fs::create_dir_all(&dir).unwrap();
         let ctx = Context::default();
         let app = new_app(&ctx, dir.join("data"));
-        let mut rig = Rig { ctx, app, dir: TempDir(dir), time: 1.0 };
+        let mut rig = Rig { ctx, app, dir: TempDir(dir), time: 1.0, width: 900.0 };
         rig.frame(vec![]);
         rig
     }
@@ -42,7 +43,7 @@ impl Rig {
     fn frame(&mut self, events: Vec<Event>) {
         self.time += 0.1;
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 600.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(self.width, 600.0))),
             time: Some(self.time),
             events,
             ..Default::default()

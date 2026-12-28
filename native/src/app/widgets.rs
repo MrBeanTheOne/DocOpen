@@ -2,6 +2,7 @@
 use crate::theme::{self, Palette, icon, icons};
 use egui::containers::menu::{self, MenuButton, MenuConfig};
 use egui::*;
+use std::ops::RangeInclusive;
 
 pub fn icon_button(c: char) -> Button<'static> {
     Button::new(icon(c)).frame_when_inactive(false).min_size(vec2(32.0, 28.0))
@@ -13,9 +14,46 @@ pub fn name(r: &Response, label: &str) -> Response {
     r.clone()
 }
 
+/// Corner colours: top left, top right, bottom left, bottom right.
+pub fn gradient(ui: &Ui, rect: Rect, c: [Color32; 4]) {
+    let mut mesh = Mesh::default();
+    for (p, c) in [rect.left_top(), rect.right_top(), rect.left_bottom(), rect.right_bottom()].into_iter().zip(c) {
+        mesh.colored_vertex(p, c);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 2, 3);
+    ui.painter().add(mesh);
+}
+
 /// The one button a dialog expects to be pressed.
 pub fn primary_button(ui: &mut Ui, text: &str, accent: Color32) -> bool {
     ui.add(Button::new(RichText::new(text).color(theme::on_accent(accent))).fill(accent)).clicked()
+}
+
+/// A number to drag along a rail, or to type in the box behind it. The rail is `slider_width` wide; with `log`, small
+/// numbers get more of it.
+pub fn slider(ui: &mut Ui, value: &mut f32, range: RangeInclusive<f32>, log: bool, unit: &str, pal: &Palette, accent: Color32) -> Response {
+    ui.scope(|ui| {
+        // egui has one colour for the rail and the resting knob, so it does the work unseen and both are drawn here.
+        let w = &mut ui.visuals_mut().widgets;
+        for w in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active] {
+            w.bg_fill = Color32::TRANSPARENT;
+            w.fg_stroke.width = 0.0; // the number only takes the colour
+        }
+        let (width, end) = (ui.spacing().slider_width, ui.spacing().interact_size.y / 2.5); // egui stops the knob this far from the ends
+        let r = ui.add(Slider::new(value, range.clone()).logarithmic(log).step_by(1.0).max_decimals(0).suffix(unit));
+
+        let place = |v: f32| if log { v.ln() } else { v };
+        let along = remap_clamp(place(*value), place(*range.start())..=place(*range.end()), end..=width - end);
+        let knob = r.rect.left_center() + vec2(along, 0.0);
+        let rail = Rect::from_center_size(r.rect.left_center() + vec2(width / 2.0, 0.0), vec2(width - end, 4.0));
+        ui.painter().rect_filled(rail, 2.0, pal.press);
+        ui.painter().rect_filled(rail.with_max_x(knob.x), 2.0, accent);
+        let edge = if r.hovered() || r.has_focus() { Stroke::new(1.5, pal.text) } else { Stroke::NONE };
+        ui.painter().circle(knob, 8.0, accent, edge);
+        r
+    })
+    .inner
 }
 
 const SWITCH: Vec2 = vec2(36.0, 20.0);

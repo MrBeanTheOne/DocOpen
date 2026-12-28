@@ -1,7 +1,7 @@
 //! Everything that asks or tells the user something on top of the window.
 use super::App;
 use super::docs::{Doc, Tab};
-use super::widgets::{choice, primary_button, switch_row};
+use super::widgets::{choice, primary_button, slider, switch_row};
 use crate::canvas::{Pixels, WHITE};
 use crate::picture::MAX_SIDE;
 use crate::snip;
@@ -134,9 +134,13 @@ impl App {
                     ui.heading(if of.is_some() { "Canvas size" } else { "New picture" });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.add(DragValue::new(&mut w).range(1..=MAX_SIDE).suffix(" px")).on_hover_text("Width");
-                        ui.label("×");
-                        ui.add(DragValue::new(&mut h).range(1..=MAX_SIDE).suffix(" px")).on_hover_text("Height");
+                        let rest = &mut ui.visuals_mut().widgets.inactive;
+                        (rest.weak_bg_fill, rest.bg_stroke) = (pal.bg, Stroke::new(1.0, pal.border_strong));
+                        for (gap, label, side) in [(0.0, "Width", &mut w), (8.0, "Height", &mut h)] {
+                            ui.add_space(gap);
+                            let label = ui.label(RichText::new(label).color(pal.muted));
+                            ui.add(DragValue::new(side).range(1..=MAX_SIDE).suffix(" px")).labelled_by(label.id);
+                        }
                     });
                     if of.is_some() {
                         ui.add_space(4.0);
@@ -214,7 +218,7 @@ impl App {
         ui.add_space(8.0);
         ui.label(RichText::new("Text size").color(pal.muted));
         ui.spacing_mut().slider_width = 180.0;
-        ui.add(Slider::new(&mut s.font_size, 8.0..=48.0).step_by(1.0).max_decimals(0).suffix(" pt").trailing_fill(true));
+        slider(ui, &mut s.font_size, 8.0..=48.0, false, " pt", pal, accent);
         ui.add_space(10.0);
         switch_row(ui, &mut s.word_wrap, "Word wrap", "", pal, accent);
         let why = format!("Keeps {} working for screenshots", snip::HOTKEY);

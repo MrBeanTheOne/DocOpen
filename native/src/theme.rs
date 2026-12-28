@@ -92,6 +92,9 @@ pub fn apply(ctx: &Context, p: &Palette, accent: Color32) {
     v.window_stroke = Stroke::new(1.0, p.border_strong);
     v.window_corner_radius = 10.into();
     v.menu_corner_radius = 10.into();
+    let shade = Color32::from_black_alpha(if p.dark { 110 } else { 45 });
+    v.window_shadow = Shadow { offset: [0, 4], blur: 28, spread: 0, color: shade };
+    v.popup_shadow = Shadow { offset: [0, 2], blur: 16, spread: 0, color: shade };
     v.extreme_bg_color = p.bg;
     v.faint_bg_color = p.button;
     v.weak_text_color = Some(p.muted);

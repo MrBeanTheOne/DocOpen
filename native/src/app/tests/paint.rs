@@ -37,6 +37,10 @@ impl Rig {
 
     fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
         let (a, b) = (self.spot(from.0, from.1), self.spot(to.0, to.1));
+        self.drag_on_screen(a, b);
+    }
+
+    fn drag_on_screen(&mut self, a: Pos2, b: Pos2) {
         let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: NONE };
         self.time += 1.0;
         self.frame(vec![Event::PointerMoved(a)]);
@@ -201,6 +205,32 @@ fn keys_choose_tools_but_not_while_writing() {
     r.type_text("b");
     assert_eq!(r.app.tools.tool, Tool::Text);
     assert!(r.app.tabs[0].dirty(), "the letter is in the text box");
+}
+
+#[test]
+fn the_corner_handle_leaves_the_picture_alone() {
+    let mut r = Rig::new("handle");
+    r.open_picture("a.png", 200, 100, WHITE);
+    let size = |r: &mut Rig| (r.paint().canvas.pixels().w, r.paint().canvas.pixels().h);
+    r.drag((199.0, 99.0), (199.0, 99.0));
+    assert_eq!((r.px(199, 99), size(&mut r)), (RED, (200, 100)), "the last pixel can be painted");
+    r.drag((204.0, 104.0), (224.0, 114.0));
+    assert_eq!(size(&mut r), (225, 115), "just outside it is the handle");
+}
+
+#[test]
+fn sizes_have_a_slider_only_where_there_is_room() {
+    let mut r = Rig::new("size");
+    r.open_picture("a.png", 200, 100, WHITE);
+    // Behind "Size": the knob goes where the mouse goes, up to the most there is.
+    r.drag_on_screen(pos2(100.0, 60.0), pos2(300.0, 60.0));
+    assert_eq!(r.app.tools.size, crate::paint::MAX_SIZE);
+    r.app.tools.size = 4.0;
+    r.width = 460.0;
+    r.frame(vec![]);
+    r.drag_on_screen(pos2(30.0, 60.0), pos2(50.0, 60.0));
+    let size = r.app.tools.size;
+    assert!((18.0..=26.0).contains(&size), "{size}: the number is first, and goes up by one per pixel");
 }
 
 #[test]

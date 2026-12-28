@@ -37,9 +37,10 @@ controls, 8 for tabs, 10 for menus and dialogs.
 | Need | Use |
 |---|---|
 | Button with only an icon | `icon_button`, always with `name` and a tooltip |
-| Menu, right-click menu | `menu_button`, `context_menu`; in them `item`, `check_item`, `divider` |
+| Menu, right-click menu | `menu_button` (with words on it: `icons::DOWN` behind them), `context_menu`; in them `item`, `check_item`, `divider` |
 | On or off | `switch`; in settings `switch_row`. No tick boxes. |
 | One of a few | `choice`; one of many: a `ComboBox` with `menu_style` |
+| A size | `slider`; where there is little room, only the number (`size_ui` in `app/paint_bar.rs`) |
 | The expected answer in a dialog | `primary_button`, one per dialog, on the left |
 
 Icons are characters of the font Windows uses for its own (`theme::icons`); there are no image files. Everything that can be

@@ -38,9 +38,16 @@ impl Paint {
         }
     }
 
+    /// The handle that sizes the canvas, on the outside of its corner.
     fn corner(&self, view: View) -> Rect {
         let p = self.canvas.pixels();
-        Rect::from_min_size(view.to_screen(p.w as f32, p.h as f32) + vec2(3.0, 3.0), vec2(9.0, 9.0))
+        Rect::from_min_size(view.to_screen(p.w as f32, p.h as f32), vec2(9.0, 9.0))
+    }
+
+    /// Close enough to the handle, but never a pixel of the picture: those are for painting.
+    fn on_corner(&self, view: View, p: Pos2) -> bool {
+        let at = view.to_picture(p);
+        self.corner(view).expand(5.0).contains(p) && !self.canvas.pixels().bounds().contains(at.0, at.1)
     }
 
     pub(super) fn pointer(&mut self, ui: &Ui, r: &Response, view: View, tools: &mut Tools) {
@@ -72,7 +79,7 @@ impl Paint {
 
     fn press(&mut self, ui: &Ui, view: View, p: Pos2, tools: &mut Tools) {
         let at = view.to_picture(p);
-        if self.corner(view).expand(5.0).contains(p) {
+        if self.on_corner(view, p) {
             self.settle(ui.ctx(), tools);
             let pic = self.canvas.pixels();
             self.drag = Drag::Size { w: pic.w, h: pic.h };
@@ -233,8 +240,7 @@ impl Paint {
             let ring = [b.left_top(), b.right_top(), b.right_bottom(), b.left_bottom(), b.left_top()];
             painter.extend(Shape::dashed_line(&ring, Stroke::new(1.0, Color32::BLACK), 4.0, 4.0));
         }
-        let corner = self.corner(view);
-        painter.rect(corner, 2.0, pal.raised, Stroke::new(1.0, pal.muted), StrokeKind::Inside);
+        painter.rect(self.corner(view), 0.0, pal.raised, Stroke::new(1.0, pal.muted), StrokeKind::Inside);
         if let Drag::Size { w, h } = self.drag {
             let b = view.rect(0.0, 0.0, w as f32, h as f32);
             painter.rect_stroke(b, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
@@ -244,7 +250,7 @@ impl Paint {
         let Some(p) = r.hover_pos() else { return };
         let at = view.to_picture(p);
         let over_selection = tools.tool == Tool::Select && self.selection.is_some_and(|a| a.contains(at.0, at.1));
-        if corner.expand(5.0).contains(p) || matches!(self.drag, Drag::Size { .. }) {
+        if self.on_corner(view, p) || matches!(self.drag, Drag::Size { .. }) {
             ui.set_cursor_icon(CursorIcon::ResizeNwSe);
         } else if over_selection || matches!(self.drag, Drag::Move { .. }) {
             ui.set_cursor_icon(CursorIcon::Move);

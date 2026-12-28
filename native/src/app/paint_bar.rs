@@ -1,7 +1,7 @@
 //! Around the picture: the tool strip on the left, and one row with the settings of the
 //! tool in hand and the actions for the whole picture.
 use super::docs::Doc;
-use super::widgets::{check_item, context_menu, divider, icon_button, item, menu_button, menu_style, name, switch};
+use super::widgets::{check_item, context_menu, divider, icon_button, item, menu_button, menu_style, name, slider, switch};
 use super::{Act, App, colors};
 use crate::canvas::Turn;
 use crate::paint::{FONTS, MAX_SIZE, Paint, TOOL_KEYS, Tool, Tools};
@@ -118,18 +118,14 @@ fn strip_ui(ui: &mut Ui, p: &mut Paint, tools: &mut Tools, pal: &Palette, accent
         .show(|ui| colors::show(ui, tools, pal));
 }
 
-/// Too little room for words that icons can say.
-fn narrow(ui: &Ui) -> bool {
-    ui.max_rect().width() < 560.0
-}
-
 /// A size in pixels: a slider for the hand, a number for exact ones.
-fn size_ui(ui: &mut Ui, label: &str, value: &mut f32, most: f32, pal: &Palette) {
-    if !narrow(ui) {
+fn size_ui(ui: &mut Ui, label: &str, value: &mut f32, most: f32, narrow: bool, pal: &Palette, accent: Color32) {
+    let r = if narrow {
+        ui.add(DragValue::new(value).range(1.0..=most).max_decimals(0).suffix(" px"))
+    } else {
         ui.label(RichText::new(label).color(pal.muted));
-    }
-    ui.spacing_mut().slider_width = if ui.max_rect().width() > 720.0 { 130.0 } else { 50.0 };
-    let r = ui.add(Slider::new(value, 1.0..=most).logarithmic(true).step_by(1.0).max_decimals(0).suffix(" px").trailing_fill(true));
+        slider(ui, value, 1.0..=most, true, " px", pal, accent)
+    };
     if most == MAX_SIZE {
         r.on_hover_text("Keys: [ and ]");
     }
@@ -137,13 +133,15 @@ fn size_ui(ui: &mut Ui, label: &str, value: &mut f32, most: f32, pal: &Palette) 
 
 fn row_ui(ui: &mut Ui, p: &mut Paint, tools: &mut Tools, pal: &Palette, accent: Color32, acts: &mut Vec<Act>) {
     let ctx = ui.ctx().clone();
-    let narrow = narrow(ui);
+    let width = ui.max_rect().width();
+    let narrow = width < 640.0; // too little for sliders, and for words that icons can say
+    ui.spacing_mut().slider_width = if width > 720.0 { 130.0 } else { 80.0 };
     match tools.tool {
-        Tool::Brush | Tool::Eraser | Tool::Line | Tool::Arrow => size_ui(ui, "Size", &mut tools.size, MAX_SIZE, pal),
+        Tool::Brush | Tool::Eraser | Tool::Line | Tool::Arrow => size_ui(ui, "Size", &mut tools.size, MAX_SIZE, narrow, pal, accent),
         Tool::Rect | Tool::Ellipse => {
             switch(ui, &mut tools.filled, "Filled", pal, accent);
             ui.add_space(8.0);
-            ui.add_enabled_ui(!tools.filled, |ui| size_ui(ui, "Line", &mut tools.size, MAX_SIZE, pal));
+            ui.add_enabled_ui(!tools.filled, |ui| size_ui(ui, "Line", &mut tools.size, MAX_SIZE, narrow, pal, accent));
         }
         Tool::Fill => {
             let r = ui.add(DragValue::new(&mut tools.tolerance).range(0..=255).prefix("Tolerance  "));
@@ -151,6 +149,11 @@ fn row_ui(ui: &mut Ui, p: &mut Paint, tools: &mut Tools, pal: &Palette, accent: 
         }
         Tool::Text => {
             let fonts = ComboBox::from_id_salt("font").selected_text(FONTS[tools.font].0).width(if narrow { 90.0 } else { 140.0 }).height(420.0).popup_style(menu_style.into());
+            let muted = pal.muted;
+            let fonts = fonts.icon(move |ui, place, _, _| {
+                let font = FontId::new(9.0, FontFamily::Name("icons".into()));
+                ui.painter().text(place.right_center(), Align2::RIGHT_CENTER, icons::DOWN, font, muted);
+            });
             fonts.show_ui(ui, |ui| {
                 for (i, (font, _)) in FONTS.iter().enumerate() {
                     if check_item(ui, tools.font == i, font, "") {
@@ -159,7 +162,7 @@ fn row_ui(ui: &mut Ui, p: &mut Paint, tools: &mut Tools, pal: &Palette, accent: 
                 }
             });
             ui.add_space(8.0);
-            size_ui(ui, "Size", &mut tools.text_size, 400.0, pal);
+            size_ui(ui, "Size", &mut tools.text_size, 400.0, narrow, pal, accent);
         }
         Tool::Select => {
             let some = p.has_selection();
@@ -175,7 +178,8 @@ fn row_ui(ui: &mut Ui, p: &mut Paint, tools: &mut Tools, pal: &Palette, accent: 
 
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        menu_button(Button::new("Picture")).ui(ui, |ui| {
+        let down = icon(icons::DOWN).size(9.0).color(pal.muted);
+        let picture = menu_button(Button::new(("Picture", down.clone()))).ui(ui, |ui| {
             ui.set_min_width(180.0);
             for (text, turn) in [
                 ("Rotate right", Turn::Right),
@@ -195,6 +199,7 @@ fn row_ui(ui: &mut Ui, p: &mut Paint, tools: &mut Tools, pal: &Palette, accent: 
                 p.clear(&ctx, tools);
             }
         });
+        name(&picture.0, "Picture");
         ui.add_space(4.0);
         let copy = ui.add(if narrow { icon_button(icons::COPY) } else { Button::new((icon(icons::COPY), "Copy")) });
         if name(&copy, "Copy").on_hover_text("Copy the selection, or the whole picture (Ctrl+C)").clicked() {
@@ -208,7 +213,8 @@ fn row_ui(ui: &mut Ui, p: &mut Paint, tools: &mut Tools, pal: &Palette, accent: 
             p.undo(&ctx, tools);
         }
         ui.add_space(6.0);
-        let zoom = Button::new(RichText::new(format!("{:.0}%", p.shown_zoom * 100.0)).color(pal.muted)).frame_when_inactive(false);
+        let zoom = RichText::new(format!("{:.0}%", p.shown_zoom * 100.0)).color(pal.muted);
+        let zoom = Button::new((zoom, down)).frame_when_inactive(false);
         let zoom = menu_button(zoom).ui(ui, |ui| {
             ui.set_min_width(210.0);
             if item(ui, icons::FIT, "Fit to window", "Ctrl+0") {

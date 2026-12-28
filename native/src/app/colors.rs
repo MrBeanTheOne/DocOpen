@@ -1,4 +1,5 @@
 //! The colour popup: swatches, colours used before, a field to pick from, and the hex code.
+use super::widgets::gradient;
 use crate::canvas::Px;
 use crate::paint::{SWATCHES, Tools};
 use crate::theme::Palette;
@@ -96,17 +97,6 @@ fn swatches(ui: &mut Ui, colors: &[Px], picked: &mut Px, pal: &Palette) {
 fn knob(ui: &Ui, at: Pos2, fill: Color32) {
     ui.painter().circle(at, 7.0, fill, Stroke::new(2.0, Color32::WHITE));
     ui.painter().circle_stroke(at, 8.0, Stroke::new(1.0, Color32::from_black_alpha(120)));
-}
-
-/// Corner colours: top left, top right, bottom left, bottom right.
-fn gradient(ui: &Ui, rect: Rect, c: [Color32; 4]) {
-    let mut mesh = Mesh::default();
-    for (p, c) in [rect.left_top(), rect.right_top(), rect.left_bottom(), rect.right_bottom()].into_iter().zip(c) {
-        mesh.colored_vertex(p, c);
-    }
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(1, 2, 3);
-    ui.painter().add(mesh);
 }
 
 fn solid(c: Px) -> Color32 {

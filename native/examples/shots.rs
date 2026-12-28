@@ -179,12 +179,16 @@ fn main() {
         ("", click(70.0, 60.0)),
         ("13-fonts", over(70.0, 125.0)),
         ("", key(Key::Escape, none)),
-        ("", click(646.0, 60.0)),
-        ("14-zoom", over(660.0, 125.0)),
+        ("", click(626.0, 60.0)),
+        ("14-zoom", over(640.0, 125.0)),
         ("", key(Key::Escape, none)),
         ("", click(858.0, 60.0)),
         ("15-picture-menu", over(840.0, 125.0)),
+        ("", key(Key::Escape, none)),
+        ("", key(Key::Tab, ctrl)), // the tabs scroll along
         ("", vec![]),
+        ("", vec![]),
+        ("16-first-tab", vec![]),
     ];
     let window = ViewportBuilder::default().with_title("DocOpen shots").with_inner_size([900.0, 600.0])
         .with_position([200.0, 6000.0]).with_active(false).with_taskbar(false);

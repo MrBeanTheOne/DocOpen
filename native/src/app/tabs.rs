@@ -1,15 +1,17 @@
 //! The tabs: showing, activating, closing and reordering them.
 use super::docs::Tab;
-use super::widgets::{context_menu, divider, item};
+use super::widgets::{context_menu, divider, gradient, item};
 use super::{Act, App};
 use crate::theme::{Palette, icons};
 use egui::*;
+
+const FADE: f32 = 28.0;
 
 impl App {
     pub(super) fn tab_strip(&mut self, ui: &mut Ui, pal: &Palette, accent: Color32, acts: &mut Vec<Act>) {
         let height = ui.max_rect().height();
         let bars = scroll_area::ScrollBarVisibility::AlwaysHidden;
-        ScrollArea::horizontal().id_salt("tabs").scroll_bar_visibility(bars).show(ui, |ui| {
+        let strip = ScrollArea::horizontal().id_salt("tabs").scroll_bar_visibility(bars).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let mut places = vec![];
@@ -59,6 +61,16 @@ impl App {
                 }
             });
         });
+        // Tabs that don't fit fade out on their side.
+        let (seen, before) = (strip.inner_rect, strip.state.clamped_offset().x);
+        let after = strip.content_size.x - seen.width() - before;
+        let (bar, clear) = (pal.bar, Color32::TRANSPARENT);
+        if before > 1.0 {
+            gradient(ui, seen.with_max_x(seen.left() + FADE), [bar, clear, bar, clear]);
+        }
+        if after > 1.0 {
+            gradient(ui, seen.with_min_x(seen.right() - FADE), [clear, bar, clear, bar]);
+        }
     }
 }
 
