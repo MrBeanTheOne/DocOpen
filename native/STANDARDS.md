@@ -62,7 +62,7 @@ key is in a menu or a tooltip, and in the README.
 - **No window**: `buffer`, `canvas/`, `file`, `find`, `picture`, `state`, `update`. Plain data in and out, tested directly.
 - **Show one of those**: `editor/` a buffer, `paint/` a canvas.
 - **The window**: `app/`, one file per part of it. `shell/` is the event loop and the painter, and knows nothing of documents.
-- **Windows itself**: `gdi`, `snip/`, `tray/`, `instance`.
+- **Windows itself**: `gdi`, `snip/`, `tray/`, `instance`, `autostart`.
 - `main.rs` picks the role, window or tray, and starts it.
 
 One responsibility per file. Past about 400 lines, split along a real seam into a folder; don't split into halves or make files

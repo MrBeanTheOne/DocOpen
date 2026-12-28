@@ -76,6 +76,9 @@ Root: HKA; Subkey: "Software\{#Id}\Capabilities\FileAssociations"; ValueType: st
 Root: HKA; Subkey: "Software\{#Id}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\{#Id}\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#Name}"
 Root: HKA; Subkey: "Software\{#Id}\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Notepad, screenshots and a paint editor"
+; Starting with Windows is switched on in DocOpen, never here; only taking it away is up to us.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#Name}"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "{#Name}"; Flags: dontcreatekey uninsdeletevalue
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#Name}"; ValueData: "Software\{#Id}\Capabilities"; Flags: uninsdeletevalue
 
 [Run]

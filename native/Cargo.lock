@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "docopen"
-version = "0.18.0"
+version = "0.18.1"
 dependencies = [
  "egui",
  "egui-winit",

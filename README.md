@@ -19,7 +19,8 @@
 text, ready to edit, also when they are large. Encoding and line endings stay as they were.
 
 **Screenshots.** `Ctrl+Alt+S` for a region, or full screen and all screens from the menu, with a delay of 3, 5 or 10 seconds
-if you need it. The picture lands on the clipboard and in a tab, ready to draw on.
+if you need it. The picture lands on the clipboard and in a tab, ready to draw on. Switch on *Start with Windows* in *Settings*
+to have the shortcut right after a restart.
 
 **Paint.** Brush, eraser, arrow, lines, shapes, text, fill and a colour picker; select, move, crop, copy and paste; rotate,
 flip, resize; undo and redo. Opens PNG, JPEG, GIF, BMP, WebP and ICO, saves PNG and JPEG.

@@ -4,7 +4,7 @@ use super::docs::{Doc, Tab};
 use super::widgets::{choice, primary_button, slider, switch_row};
 use crate::canvas::{Pixels, WHITE};
 use crate::picture::MAX_SIDE;
-use crate::snip;
+use crate::{autostart, snip};
 use crate::state::Recovered;
 use crate::theme::{self, Palette};
 use crate::update;
@@ -223,6 +223,12 @@ impl App {
         switch_row(ui, &mut s.word_wrap, "Word wrap", "", pal, accent);
         let why = format!("Keeps {} working for screenshots", snip::HOTKEY);
         switch_row(ui, &mut s.keep_in_tray, "Stay next to the clock when the window closes", &why, pal, accent);
+        let was = autostart::on();
+        let mut start = was;
+        switch_row(ui, &mut start, "Start with Windows", "Only the icon next to the clock, no window", pal, accent);
+        if start != was {
+            autostart::set(start);
+        }
         if update::possible() {
             switch_row(ui, &mut s.check_updates, "Look for updates once a day", "On GitHub; nothing is installed before you say so", pal, accent);
         }

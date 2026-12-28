@@ -1,4 +1,5 @@
 pub mod app;
+pub mod autostart;
 pub mod buffer;
 pub mod canvas;
 pub mod editor;
