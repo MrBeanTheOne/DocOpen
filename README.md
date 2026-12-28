@@ -35,6 +35,9 @@ Get `DocOpen-Setup.exe` from the [latest release](https://github.com/MrBeanTheOn
 (2004) or 11, 64-bit, and no administrator. The installer isn't signed with a paid certificate, so Windows SmartScreen may
 warn; choose *More info*, then *Run anyway*.
 
+Once a day DocOpen looks here for a new version. It installs one only when you say so, and only if it carries DocOpen's own
+signature. You can turn this off in *Settings*.
+
 To make DocOpen the default for a file type, choose it under *Open with*, or in *Settings > Default apps*.
 
 **Coming from 0.17 or older?** Those were a different program that also opened Word, Excel and PDF files. The installer
