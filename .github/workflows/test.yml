@@ -1,0 +1,22 @@
+name: Test
+
+# Releases are built and signed on the maker's computer: native/installer/release.sh.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+defaults:
+  run:
+    shell: bash
+    working-directory: native
+
+jobs:
+  test:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      # One test looks at a real screen, which these machines may not have.
+      - run: cargo test --lib --locked -- --skip our_own_window

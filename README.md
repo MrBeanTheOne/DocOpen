@@ -68,8 +68,8 @@ cargo test --lib              # the tests, about a second
 bash installer/build.sh out   # the installer
 ```
 
-How the code is organised and how to add to it: [native/STANDARDS.md](native/STANDARDS.md). Pushing a tag like `v0.18.0` builds
-and publishes a release; installed copies find it within a day and offer to restart into it.
+How the code is organised and how to add to it: [native/STANDARDS.md](native/STANDARDS.md). `installer/release.sh`
+builds, signs and publishes a release; installed copies find it within a day and offer to restart into it.
 
 ## Licence
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds what goes on the release page:  installer/build.sh <output folder>
 #   DocOpen-Setup.exe      the installer
-#   update.json, .sig      tells installed copies about it; needs UPDATE_KEY, the private key
+#   update.json, .sig      tells installed copies about it; signed with the private key, whose file is
+#                          ~/.docopen-signing/update-key.pem unless UPDATE_KEY names another
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p "${1:?output folder}"
@@ -17,9 +18,8 @@ done
 MSYS_NO_PATHCONV=1 "$iscc" /Qp "/DExe=$(cygpath -w "$target/dist/docopen.exe")" "/O$(cygpath -w "$out")" 'installer\docopen.iss'
 
 if [ -s assets/update-key.bin ]; then
-  key=$(mktemp)
-  trap 'rm -f "$key"' EXIT
-  printf '%s\n' "${UPDATE_KEY:?this build looks for updates, so its release has to be signed}" > "$key"
+  key=${UPDATE_KEY:-$HOME/.docopen-signing/update-key.pem}
+  [ -s "$key" ] || { echo "The installer is ready, but without $key it can't be released."; exit 1; }
   # A release signed with another key than the one inside the program would never be accepted.
   openssl rsa -in "$key" -noout -modulus | sed 's/^Modulus=//' | xxd -r -p | cmp - assets/update-key.bin
   sum=$(sha256sum "$out/DocOpen-Setup.exe" | cut -d' ' -f1)

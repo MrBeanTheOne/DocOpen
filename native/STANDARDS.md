@@ -115,5 +115,19 @@ There are no backup files, so these are not up for trade:
 
 ## Releasing
 
-The version is in `Cargo.toml`. A tag `v<version>` builds, signs and publishes (`.github/workflows/release.yml`, `installer/build.sh`).
-Installed copies accept only updates signed with the private key that belongs to `assets/update-key.bin`; see `installer/new-key.sh`.
+Releases are tested, built, signed and published on the maker's computer. GitHub only runs the tests, so the private key never
+leaves that computer. It takes Git Bash, `gh` signed in, Inno Setup 6, and the key in `~/.docopen-signing/update-key.pem`.
+
+1. Raise `version` in `Cargo.toml` and run `cargo test --lib`, which puts it in `Cargo.lock` too. Do what "Before it is done" says.
+2. Write the release notes, for users, in a file that git doesn't see: what is new, and what to know before installing.
+3. Commit, push to `main`, and wait until the tests on GitHub are green.
+4. `bash installer/release.sh <notes file>`. It refuses work that isn't committed or isn't on GitHub's `main`, and a version that
+   exists already. It makes a draft first and publishes it once all three files are there: `DocOpen-Setup.exe`, `update.json`, `update.json.sig`.
+5. Look at the release page, then choose *Check for updates* in an installed copy: the version before offers the new one, the new
+   one says it is the newest.
+
+If it stops halfway, delete the draft (`gh release delete v<version>`) and run it again. If a published version is bad, don't
+replace its files: release a higher one, because installed copies only ever go up.
+
+Installed copies accept only updates signed with the private key that belongs to `assets/update-key.bin` (made once, with
+`installer/new-key.sh`). Lose it, and everyone has to install the next version by hand; leak it, and others can sign updates.
