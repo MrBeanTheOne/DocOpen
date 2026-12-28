@@ -1,0 +1,36 @@
+[package]
+name = "docopen"
+version = "0.18.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+egui = { version = "0.38", default-features = false }
+egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard"] }
+egui_system_font_provider = "0.38"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico"] }
+raw-window-handle = "0.6"
+rfd = { version = "0.18", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "1"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem",
+    "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+strip = true
+# Slow but small; only for shipped builds.
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1

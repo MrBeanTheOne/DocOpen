@@ -1,54 +1,48 @@
-name: Release
+name: Test and release
 
+# Every push is tested. A tag like v0.18.0 also builds the installer and publishes it;
+# installed copies find it from there.
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+defaults:
+  run:
+    shell: bash
+    working-directory: native
 
 jobs:
-  # Pre-create the draft so electron-builder's parallel uploads all find
-  # and reuse it (otherwise they race and create duplicate releases)
-  draft:
-    runs-on: ubuntu-latest
+  test:
+    runs-on: windows-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v5
-      - run: gh release create ${{ github.ref_name }} --draft --title ${{ github.ref_name }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # One test looks at a real screen, which these machines may not have.
+      - run: cargo test --lib --locked -- --skip our_own_window
 
-  build:
-    needs: draft
-    strategy:
-      matrix:
-        include:
-          - os: windows-latest
-            args: --win nsis
-          - os: ubuntu-latest
-            args: --linux
-    runs-on: ${{ matrix.os }}
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: windows-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run smoke
-      - run: npx electron-builder ${{ matrix.args }} --publish always
+      - name: The tag matches the version
+        run: grep -qx "version = \"${TAG#v}\"" Cargo.toml
+      - name: Inno Setup
+        run: '[ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y --no-progress'
+      - run: installer/build.sh ../out
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # Publish the draft once all assets are up
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v5
-      - run: gh release edit ${{ github.ref_name }} --draft=false
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+      # A draft first, so nobody finds a release with half its files.
+      - run: |
+          gh release create "$TAG" --draft --title "$TAG" --generate-notes ../out/*
+          gh release edit "$TAG" --draft=false
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

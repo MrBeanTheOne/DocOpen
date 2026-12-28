@@ -10,3 +10,7 @@ Thumbs.db
 .termdeck/
 .claude/
 scripts/shots/
+
+# Rust rewrite: machine-local cargo config and build output
+native/.cargo/
+native/target/
